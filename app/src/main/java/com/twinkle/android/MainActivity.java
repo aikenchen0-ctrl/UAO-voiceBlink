@@ -740,7 +740,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
                 updateVisualStatus(visualFacePresent, meanEar, visualBlinkCount);
             });
             if (visualBlink) {
-                runOnUiThread(() -> acousticVisualizationView.addVisualBlink());
+                runOnUiThread(() -> acousticVisualizationView.addVisualBlink(timeS));
             }
             return true;
         } catch (Exception ex) {
@@ -772,7 +772,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
                 updateVisualStatus(visualFacePresent, meanEar, visualBlinkCount);
             });
             if (visualBlink) {
-                runOnUiThread(() -> acousticVisualizationView.addVisualBlink());
+                runOnUiThread(() -> acousticVisualizationView.addVisualBlink(timeS));
             }
             return true;
         } catch (Exception ex) {
@@ -1440,6 +1440,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
     private void publishResult(PyObject result) {
         boolean isEvent = dictValue(result, "is_event").toBoolean();
         int eventId = dictValue(result, "event_id").toInt();
+        double timeS = dictValue(result, "time_s").toDouble();
         double score = dictValue(result, "score").toDouble();
         double fmcwScore = optionalDoubleValue(result, "fmcw_score", 0.0);
         double detectorScore = optionalDoubleValue(result, "detector_score", score);
@@ -1459,13 +1460,14 @@ public class MainActivity extends Activity implements LifecycleOwner {
                 scoreSource,
                 eventId);
         runOnUiThread(() -> {
-            acousticVisualizationView.addSample(score, threshold, motion, fmcwScore, isEvent, eventId);
+            acousticVisualizationView.addSample(timeS, score, threshold, motion, fmcwScore, isEvent, eventId);
             setStatus(title, detail);
         });
     }
 
     private static class AcousticBlinkVisualizationView extends View {
         private static final int MAX_SAMPLES = 160;
+        private final double[] timeHistory = new double[MAX_SAMPLES];
         private final double[] scoreHistory = new double[MAX_SAMPLES];
         private final double[] fmcwHistory = new double[MAX_SAMPLES];
         private final double[] thresholdHistory = new double[MAX_SAMPLES];
@@ -1487,6 +1489,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
             nextIndex = 0;
             latestEventId = 0;
             for (int index = 0; index < MAX_SAMPLES; index++) {
+                timeHistory[index] = 0.0;
                 scoreHistory[index] = 0.0;
                 fmcwHistory[index] = 0.0;
                 thresholdHistory[index] = 0.0;
@@ -1497,8 +1500,9 @@ public class MainActivity extends Activity implements LifecycleOwner {
             invalidate();
         }
 
-        void addSample(double score, double threshold, double motion, double fmcwScore, boolean isEvent, int eventId) {
+        void addSample(double timeS, double score, double threshold, double motion, double fmcwScore, boolean isEvent, int eventId) {
             int index = nextIndex;
+            timeHistory[index] = finiteOrZero(timeS);
             scoreHistory[index] = finiteOrZero(score);
             fmcwHistory[index] = finiteOrZero(fmcwScore);
             thresholdHistory[index] = finiteOrZero(threshold);
@@ -1512,13 +1516,28 @@ public class MainActivity extends Activity implements LifecycleOwner {
             invalidate();
         }
 
-        void addVisualBlink() {
+        void addVisualBlink(double timeS) {
             if (sampleCount <= 0) {
                 return;
             }
-            int index = (nextIndex - 1 + MAX_SAMPLES) % MAX_SAMPLES;
+            int index = nearestSampleIndexForTime(timeS);
             visualBlinkHistory[index] = true;
             invalidate();
+        }
+
+        private int nearestSampleIndexForTime(double timeS) {
+            double target = finiteOrZero(timeS);
+            int bestIndex = historyIndex(0);
+            double bestDistance = Math.abs(timeHistory[bestIndex] - target);
+            for (int i = 1; i < sampleCount; i++) {
+                int index = historyIndex(i);
+                double distance = Math.abs(timeHistory[index] - target);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    bestIndex = index;
+                }
+            }
+            return bestIndex;
         }
 
         @Override
@@ -1568,8 +1587,8 @@ public class MainActivity extends Activity implements LifecycleOwner {
             drawVisualBlinks(canvas, left, top, right, bottom);
             drawSeries(canvas, thresholdHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(252, 184, 75), 2.0f);
             drawSeries(canvas, motionHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(98, 207, 158), 2.0f);
-            drawSeries(canvas, fmcwHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(156, 114, 255), 2.5f);
             drawSeries(canvas, scoreHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(82, 151, 255), 3.0f);
+            drawSeries(canvas, fmcwHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(156, 114, 255), 3.5f);
 
             drawLegend(canvas, right);
         }

@@ -127,6 +127,7 @@ def test_publish_result_uses_active_mode_result_instead_of_always_blink():
     publish_body = source[source.index("private void publishResult"):source.index("private void setStatus")]
     assert 'dictValue(result, "is_event")' in publish_body
     assert 'dictValue(result, "event_id")' in publish_body
+    assert 'dictValue(result, "time_s")' in publish_body
     assert 'dictValue(result, "score")' in publish_body
     assert 'optionalDoubleValue(result, "detector_score", score)' in publish_body
     assert 'optionalStringValue(result, "score_source", "detector_score")' in publish_body
@@ -159,12 +160,14 @@ def test_activity_embeds_realtime_acoustic_blink_visualization_without_touching_
     assert "root.addView(acousticVisualizationView" in build_ui_body
     assert "acousticVisualizationView.clear();" in source
     assert "dictValue(result, \"score\").toDouble()" in publish_body
+    assert "dictValue(result, \"time_s\").toDouble()" in publish_body
     assert "optionalDoubleValue(result, \"fmcw_score\", 0.0)" in publish_body
     assert "dictValue(result, \"threshold\").toDouble()" in publish_body
     assert "dictValue(result, \"motion_energy\").toDouble()" in publish_body
-    assert "acousticVisualizationView.addSample(score, threshold, motion, fmcwScore, isEvent, eventId);" in publish_body
+    assert "acousticVisualizationView.addSample(timeS, score, threshold, motion, fmcwScore, isEvent, eventId);" in publish_body
     assert "private static class AcousticBlinkVisualizationView extends View" in source
     assert "private static final int MAX_SAMPLES = 160;" in visualization_body
+    assert "private final double[] timeHistory = new double[MAX_SAMPLES];" in visualization_body
     assert "private final double[] fmcwHistory = new double[MAX_SAMPLES];" in visualization_body
     assert "protected void onDraw(Canvas canvas)" in visualization_body
     assert "drawSeries(canvas, scoreHistory" in visualization_body
@@ -172,6 +175,8 @@ def test_activity_embeds_realtime_acoustic_blink_visualization_without_touching_
     assert "drawSeries(canvas, thresholdHistory" in visualization_body
     assert "drawSeries(canvas, motionHistory" in visualization_body
     assert "eventHistory[index] = isEvent;" in visualization_body
+    assert "timeHistory[index] = finiteOrZero(timeS);" in visualization_body
+    assert visualization_body.index("drawSeries(canvas, scoreHistory") < visualization_body.index("drawSeries(canvas, fmcwHistory")
 
 
 def test_audio_record_short_reads_are_accumulated_to_source_chunk_boundary():

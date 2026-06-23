@@ -667,15 +667,16 @@ def test_pcm16_summary_bridge_returns_flat_java_friendly_fields():
 
     summary = engine.process_rx_pcm16_summary_with_cached_tx(tx_pcm, len(tx_pcm), 1024)
 
-    assert set(summary) >= {"is_event", "event_id", "score", "threshold", "motion_energy"}
+    assert set(summary) >= {"is_event", "event_id", "time_s", "score", "threshold", "motion_energy"}
     assert isinstance(summary["is_event"], bool)
     assert isinstance(summary["event_id"], int)
+    assert isinstance(summary["time_s"], float)
     assert isinstance(summary["score"], float)
     assert isinstance(summary["threshold"], float)
     assert isinstance(summary["motion_energy"], float)
 
 
-def test_pcm16_summary_uses_twinkle_fmcw_metric_score_for_android_visualization():
+def test_pcm16_summary_exposes_twinkle_fmcw_metric_as_separate_android_visualization_line():
     summary_engine = create_engine(mode="blink", signal_mode="fmcw", chunk_size=2400)
     summary = None
     metric_score = 0.0
@@ -708,10 +709,10 @@ def test_pcm16_summary_uses_twinkle_fmcw_metric_score_for_android_visualization(
 
     assert summary is not None
     assert metric_score > 0.0
-    assert summary["score"] == pytest.approx(metric_score)
+    assert summary["score"] == pytest.approx(detector_score)
     assert summary["fmcw_score"] == pytest.approx(metric_score)
     assert summary["detector_score"] == pytest.approx(detector_score)
-    assert summary["score_source"] == "twinkle_fmcw_phase_score"
+    assert summary["score_source"] == "detector_score"
 
 
 def test_engine_records_source_compatible_session(tmp_path):

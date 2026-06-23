@@ -464,9 +464,11 @@ def test_activity_marks_visual_blink_events_on_acoustic_chart():
     assert 'PyObject state = engine.callAttr(' in source[source.index("private boolean recordAndroidVisualEar(") :]
     assert 'boolean visualBlink = optionalBooleanValue(state, "is_blink_event", false);' in source
     assert "if (visualBlink) {" in source[source.index("private boolean recordAndroidVisualEar(") :]
-    assert "runOnUiThread(() -> acousticVisualizationView.addVisualBlink());" in source
+    assert "runOnUiThread(() -> acousticVisualizationView.addVisualBlink(timeS));" in source
     assert "private final boolean[] visualBlinkHistory = new boolean[MAX_SAMPLES];" in source
-    assert "void addVisualBlink()" in source
+    assert "void addVisualBlink(double timeS)" in source
+    assert "int index = nearestSampleIndexForTime(timeS);" in source
+    assert "private int nearestSampleIndexForTime(double timeS)" in source
     assert "drawVisualBlinks(canvas, left, top, right, bottom);" in source
     assert "private void drawVisualBlinks(" in source
     assert 'drawLegendItem(canvas, x, 24.0f, Color.rgb(82, 151, 255), "声学分数 Score");' in source

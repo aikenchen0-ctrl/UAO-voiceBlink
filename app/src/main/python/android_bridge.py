@@ -400,11 +400,10 @@ class AcousticEngine:
             twinkle_fmcw_score = metrics.get("twinkle_fmcw_phase_score")
             if twinkle_fmcw_score is not None:
                 fmcw_score = float(twinkle_fmcw_score)
-                score = float(twinkle_fmcw_score)
-                score_source = "twinkle_fmcw_phase_score"
         return {
             "is_event": bool(detector["is_event"]),
             "event_id": int(detector["event_id"]),
+            "time_s": float(feature["time_s"]),
             "score": float(score),
             "fmcw_score": float(fmcw_score),
             "detector_score": detector_score,
