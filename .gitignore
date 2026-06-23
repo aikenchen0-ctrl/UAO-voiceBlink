@@ -1,0 +1,38 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+app/build/
+
+# Local machine configuration
+local.properties
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Android / IDE metadata
+.idea/
+*.iml
+
+# Generated packages and binaries
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing keys and secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Local test captures and pulled device sessions
+android-smoke-sessions/
+*.png
+*.mp4
+*.wav
+
+# OS files
+.DS_Store
+Thumbs.db
