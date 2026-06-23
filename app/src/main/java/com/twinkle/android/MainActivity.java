@@ -362,7 +362,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
         String mode = choiceExtra("mode", "blink", new String[]{"wave", "blink"});
         detectorMode = mode;
         String blinkMethod = choiceExtra("blink_method", "twinkle", new String[]{"old_twinkle", "blinklistener", "bump", "twinkle", "shape", "motion", "pulse", "hybridpulse", "hybridcluster", "highrecall", "neural", "nerual", "both"}, "blink_method", "blink-method");
-        String signalMode = choiceExtra("signal_mode", "tone", new String[]{"tone", "fmcw"}, "signal_mode", "signal-mode");
+        String signalMode = choiceExtra("signal_mode", "fmcw", new String[]{"tone", "fmcw"}, "signal_mode", "signal-mode");
         sampleRate = intExtra("sample_rate", DEFAULT_SAMPLE_RATE, "sample_rate", "sample-rate");
         maxDurationS = floatExtra("duration_s", -1.0f, "duration");
         float toneHz = floatExtra("frequency", 18_500.0f);
@@ -1441,6 +1441,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
         boolean isEvent = dictValue(result, "is_event").toBoolean();
         int eventId = dictValue(result, "event_id").toInt();
         double score = dictValue(result, "score").toDouble();
+        double fmcwScore = optionalDoubleValue(result, "fmcw_score", 0.0);
         double detectorScore = optionalDoubleValue(result, "detector_score", score);
         String scoreSource = optionalStringValue(result, "score_source", "detector_score");
         double threshold = dictValue(result, "threshold").toDouble();
@@ -1449,15 +1450,16 @@ public class MainActivity extends Activity implements LifecycleOwner {
         String title = isEvent ? detectedTitle : "Listening";
         String detail = String.format(
                 Locale.US,
-                "score %.4f / threshold %.4f\nmotion %.4f\ndetector %.4f\nsource %s\nevents %d",
+                "score %.4f / threshold %.4f\nfmcw %.4f\nmotion %.4f\ndetector %.4f\nsource %s\nevents %d",
                 score,
                 threshold,
+                fmcwScore,
                 motion,
                 detectorScore,
                 scoreSource,
                 eventId);
         runOnUiThread(() -> {
-            acousticVisualizationView.addSample(score, threshold, motion, isEvent, eventId);
+            acousticVisualizationView.addSample(score, threshold, motion, fmcwScore, isEvent, eventId);
             setStatus(title, detail);
         });
     }
@@ -1465,6 +1467,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
     private static class AcousticBlinkVisualizationView extends View {
         private static final int MAX_SAMPLES = 160;
         private final double[] scoreHistory = new double[MAX_SAMPLES];
+        private final double[] fmcwHistory = new double[MAX_SAMPLES];
         private final double[] thresholdHistory = new double[MAX_SAMPLES];
         private final double[] motionHistory = new double[MAX_SAMPLES];
         private final boolean[] eventHistory = new boolean[MAX_SAMPLES];
@@ -1485,6 +1488,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
             latestEventId = 0;
             for (int index = 0; index < MAX_SAMPLES; index++) {
                 scoreHistory[index] = 0.0;
+                fmcwHistory[index] = 0.0;
                 thresholdHistory[index] = 0.0;
                 motionHistory[index] = 0.0;
                 eventHistory[index] = false;
@@ -1493,9 +1497,10 @@ public class MainActivity extends Activity implements LifecycleOwner {
             invalidate();
         }
 
-        void addSample(double score, double threshold, double motion, boolean isEvent, int eventId) {
+        void addSample(double score, double threshold, double motion, double fmcwScore, boolean isEvent, int eventId) {
             int index = nextIndex;
             scoreHistory[index] = finiteOrZero(score);
+            fmcwHistory[index] = finiteOrZero(fmcwScore);
             thresholdHistory[index] = finiteOrZero(threshold);
             motionHistory[index] = finiteOrZero(motion);
             eventHistory[index] = isEvent;
@@ -1563,6 +1568,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
             drawVisualBlinks(canvas, left, top, right, bottom);
             drawSeries(canvas, thresholdHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(252, 184, 75), 2.0f);
             drawSeries(canvas, motionHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(98, 207, 158), 2.0f);
+            drawSeries(canvas, fmcwHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(156, 114, 255), 2.5f);
             drawSeries(canvas, scoreHistory, sampleCount, left, top, right, bottom, maxValue, Color.rgb(82, 151, 255), 3.0f);
 
             drawLegend(canvas, right);
@@ -1573,6 +1579,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
             for (int i = 0; i < sampleCount; i++) {
                 int index = historyIndex(i);
                 maxValue = Math.max(maxValue, Math.abs(scoreHistory[index]));
+                maxValue = Math.max(maxValue, Math.abs(fmcwHistory[index]));
                 maxValue = Math.max(maxValue, Math.abs(thresholdHistory[index]));
                 maxValue = Math.max(maxValue, Math.abs(motionHistory[index]));
             }
@@ -1643,9 +1650,10 @@ public class MainActivity extends Activity implements LifecycleOwner {
             paint.setTextSize(15.0f);
             float x = Math.max(56.0f, right - 280.0f);
             drawLegendItem(canvas, x, 24.0f, Color.rgb(82, 151, 255), "声学分数 Score");
-            drawLegendItem(canvas, x, 44.0f, Color.rgb(252, 184, 75), "声学阈值 Threshold");
-            drawLegendItem(canvas, x, 64.0f, Color.rgb(98, 207, 158), "运动能量 Motion");
-            drawLegendItem(canvas, x, 84.0f, Color.rgb(255, 64, 160), "视觉眨眼 Visual");
+            drawLegendItem(canvas, x, 42.0f, Color.rgb(156, 114, 255), "FMCW分数 FMCW");
+            drawLegendItem(canvas, x, 60.0f, Color.rgb(252, 184, 75), "声学阈值 Threshold");
+            drawLegendItem(canvas, x, 78.0f, Color.rgb(98, 207, 158), "运动能量 Motion");
+            drawLegendItem(canvas, x, 96.0f, Color.rgb(255, 64, 160), "视觉眨眼 Visual");
         }
 
         private void drawLegendItem(Canvas canvas, float x, float y, int color, String label) {

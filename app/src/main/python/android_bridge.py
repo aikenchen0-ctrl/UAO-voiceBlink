@@ -393,17 +393,20 @@ class AcousticEngine:
         feature = result["feature"]
         detector_score = float(detector.get("score", feature["motion_energy"]))
         score = detector_score
+        fmcw_score = 0.0
         score_source = "detector_score"
         metrics = detector.get("metrics") or {}
         if self.mode == "blink":
             twinkle_fmcw_score = metrics.get("twinkle_fmcw_phase_score")
             if twinkle_fmcw_score is not None:
+                fmcw_score = float(twinkle_fmcw_score)
                 score = float(twinkle_fmcw_score)
                 score_source = "twinkle_fmcw_phase_score"
         return {
             "is_event": bool(detector["is_event"]),
             "event_id": int(detector["event_id"]),
             "score": float(score),
+            "fmcw_score": float(fmcw_score),
             "detector_score": detector_score,
             "score_source": score_source,
             "threshold": float(detector["threshold"]),

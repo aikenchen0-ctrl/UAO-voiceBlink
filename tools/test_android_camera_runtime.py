@@ -470,6 +470,7 @@ def test_activity_marks_visual_blink_events_on_acoustic_chart():
     assert "drawVisualBlinks(canvas, left, top, right, bottom);" in source
     assert "private void drawVisualBlinks(" in source
     assert 'drawLegendItem(canvas, x, 24.0f, Color.rgb(82, 151, 255), "声学分数 Score");' in source
-    assert 'drawLegendItem(canvas, x, 44.0f, Color.rgb(252, 184, 75), "声学阈值 Threshold");' in source
-    assert 'drawLegendItem(canvas, x, 64.0f, Color.rgb(98, 207, 158), "运动能量 Motion");' in source
-    assert 'drawLegendItem(canvas, x, 84.0f, Color.rgb(255, 64, 160), "视觉眨眼 Visual");' in source
+    assert 'drawLegendItem(canvas, x, 42.0f, Color.rgb(156, 114, 255), "FMCW分数 FMCW");' in source
+    assert 'drawLegendItem(canvas, x, 60.0f, Color.rgb(252, 184, 75), "声学阈值 Threshold");' in source
+    assert 'drawLegendItem(canvas, x, 78.0f, Color.rgb(98, 207, 158), "运动能量 Motion");' in source
+    assert 'drawLegendItem(canvas, x, 96.0f, Color.rgb(255, 64, 160), "视觉眨眼 Visual");' in source

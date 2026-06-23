@@ -709,6 +709,7 @@ def test_pcm16_summary_uses_twinkle_fmcw_metric_score_for_android_visualization(
     assert summary is not None
     assert metric_score > 0.0
     assert summary["score"] == pytest.approx(metric_score)
+    assert summary["fmcw_score"] == pytest.approx(metric_score)
     assert summary["detector_score"] == pytest.approx(detector_score)
     assert summary["score_source"] == "twinkle_fmcw_phase_score"
 
