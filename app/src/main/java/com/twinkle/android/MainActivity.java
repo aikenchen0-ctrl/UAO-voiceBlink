@@ -362,7 +362,7 @@ public class MainActivity extends Activity implements LifecycleOwner {
         String mode = choiceExtra("mode", "blink", new String[]{"wave", "blink"});
         detectorMode = mode;
         String blinkMethod = choiceExtra("blink_method", "twinkle", new String[]{"old_twinkle", "blinklistener", "bump", "twinkle", "shape", "motion", "pulse", "hybridpulse", "hybridcluster", "highrecall", "neural", "nerual", "both"}, "blink_method", "blink-method");
-        String signalMode = choiceExtra("signal_mode", "fmcw", new String[]{"tone", "fmcw"}, "signal_mode", "signal-mode");
+        String signalMode = choiceExtra("signal_mode", "uao_pulse", new String[]{"tone", "fmcw", "uao_pulse"}, "signal_mode", "signal-mode");
         sampleRate = intExtra("sample_rate", DEFAULT_SAMPLE_RATE, "sample_rate", "sample-rate");
         maxDurationS = floatExtra("duration_s", -1.0f, "duration");
         float toneHz = floatExtra("frequency", 18_500.0f);
@@ -386,7 +386,12 @@ public class MainActivity extends Activity implements LifecycleOwner {
         float fmcwFreqLow = floatExtra("fmcw_freq_low", 17_000.0f, "fmcw_freq_low", "fmcw-freq-low");
         float fmcwFreqHigh = floatExtra("fmcw_freq_high", 23_000.0f, "fmcw_freq_high", "fmcw-freq-high");
         float fmcwChirpDuration = floatExtra("fmcw_chirp_duration", 0.05f, "fmcw_chirp_duration", "fmcw-chirp-duration");
-        chunkSize = resolveChunkSize(signalMode, sampleRate, fmcwChirpDuration);
+        float uaoPulseFreqLow = floatExtra("uao_pulse_freq_low", 17_000.0f, "uao_pulse_freq_low", "uao-pulse-freq-low");
+        float uaoPulseFreqHigh = floatExtra("uao_pulse_freq_high", 23_000.0f, "uao_pulse_freq_high", "uao-pulse-freq-high");
+        int uaoPulseChirpSamples = intExtra("uao_pulse_chirp_samples", 480, "uao_pulse_chirp_samples", "uao-pulse-chirp-samples");
+        int uaoPulseIntervalSamples = intExtra("uao_pulse_interval_samples", 2000, "uao_pulse_interval_samples", "uao-pulse-interval-samples");
+        int uaoPulseAnalysisSamples = intExtra("uao_pulse_analysis_samples", 1040, "uao_pulse_analysis_samples", "uao-pulse-analysis-samples");
+        chunkSize = resolveChunkSize(signalMode, sampleRate, fmcwChirpDuration, uaoPulseIntervalSamples);
         float fmcwLowpassCutoff = floatExtra("fmcw_lowpass_cutoff", 5_000.0f, "fmcw_lowpass_cutoff", "fmcw-lowpass-cutoff");
         int fmcwRangeBin = intExtra("fmcw_range_bin", 15, "fmcw_range_bin", "fmcw-range-bin");
         float fmcwMotionAmplitudeFloor = floatExtra("fmcw_motion_amplitude_floor", 0.02f, "fmcw_motion_amplitude_floor", "fmcw-motion-amplitude-floor");
@@ -473,6 +478,11 @@ public class MainActivity extends Activity implements LifecycleOwner {
                     new Kwarg("fmcw_range_bin", fmcwRangeBin),
                     new Kwarg("fmcw_motion_amplitude_floor", fmcwMotionAmplitudeFloor),
                     new Kwarg("fmcw_emission", fmcwEmission),
+                    new Kwarg("uao_pulse_freq_low", uaoPulseFreqLow),
+                    new Kwarg("uao_pulse_freq_high", uaoPulseFreqHigh),
+                    new Kwarg("uao_pulse_chirp_samples", uaoPulseChirpSamples),
+                    new Kwarg("uao_pulse_interval_samples", uaoPulseIntervalSamples),
+                    new Kwarg("uao_pulse_analysis_samples", uaoPulseAnalysisSamples),
                     new Kwarg("wave_history_size", waveHistorySize),
                     new Kwarg("wave_min_history", waveMinHistory),
                     new Kwarg("wave_threshold_k", waveThresholdK),
@@ -556,9 +566,12 @@ public class MainActivity extends Activity implements LifecycleOwner {
         setStatus("Python initialization failed", ex.getMessage());
     }
 
-    private int resolveChunkSize(String signalMode, int sampleRate, float fmcwChirpDuration) {
+    private int resolveChunkSize(String signalMode, int sampleRate, float fmcwChirpDuration, int uaoPulseIntervalSamples) {
         if ("fmcw".equals(signalMode)) {
             return Math.round(sampleRate * fmcwChirpDuration);
+        }
+        if ("uao_pulse".equals(signalMode)) {
+            return uaoPulseIntervalSamples;
         }
         return intExtra("chunk_size", DEFAULT_CHUNK_SIZE, "chunk_size", "chunk-size");
     }

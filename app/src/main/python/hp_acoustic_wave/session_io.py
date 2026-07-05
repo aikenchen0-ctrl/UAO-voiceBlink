@@ -98,6 +98,12 @@ FEATURE_FIELDS = [
     "range_spread_bins",
     "range_spread_ratio",
     "range_dominance_ratio",
+    "corr_frame_id",
+    "corr_peak_lag",
+    "corr_peak_distance_m",
+    "corr_peak_value",
+    "corr_peak_prominence",
+    "corr_near_energy",
     "is_event",
     "event_id",
 ]
@@ -163,6 +169,12 @@ class SessionWriter:
         self._events_writer = None
         self._markers_writer = None
         self._visual_labels_writer = None
+        self._corr_envelopes = []
+        self._corr_times = []
+        self._corr_sample_indices = []
+        self._corr_range_m = None
+        self._corr_template = None
+        self._corr_metadata = None
 
     def open(self) -> None:
         self._wav = wave.open(str(self.session_dir / "audio.wav"), "wb")
@@ -277,9 +289,43 @@ class SessionWriter:
             }
         )
 
+    def write_correlation_frame(self, frame) -> int:
+        frame_id = len(self._corr_envelopes)
+        self._corr_envelopes.append(np.asarray(frame.envelope, dtype=np.float32))
+        self._corr_times.append(float(frame.time_s))
+        self._corr_sample_indices.append(int(frame.sample_index))
+        if self._corr_range_m is None:
+            self._corr_range_m = np.asarray(frame.range_m, dtype=np.float32)
+        if self._corr_template is None:
+            self._corr_template = np.asarray(frame.template, dtype=np.float32)
+        if self._corr_metadata is None:
+            self._corr_metadata = {
+                "format_version": 1,
+                "source_paper": "UAO",
+                "purpose": "blink_ai_raw_correlation_map",
+                "axes": {
+                    "envelopes": ["pulse_frame", "range_bin"],
+                    "times_s": ["pulse_frame"],
+                    "range_m": ["range_bin"],
+                },
+                "sample_rate": int(self.sample_rate),
+            }
+        return frame_id
+
     def write_metadata(self, payload: Dict) -> None:
         with open(self.session_dir / "metadata.json", "w", encoding="utf-8") as handle:
             json.dump(payload, handle, indent=2, ensure_ascii=False)
+
+    def correlation_sidecar_metadata(self) -> Optional[Dict]:
+        if not self._corr_envelopes:
+            return None
+        return {
+            "path": "correlation_frames.npz",
+            "format_version": 1,
+            "frame_count": len(self._corr_envelopes),
+            "range_bin_count": int(np.asarray(self._corr_envelopes[0]).size),
+            "purpose": "blink_ai_raw_correlation_map",
+        }
 
     def flush(self) -> None:
         for handle in (
@@ -292,6 +338,7 @@ class SessionWriter:
                 handle.flush()
 
     def close(self) -> None:
+        self._write_correlation_sidecar()
         if self._wav is not None:
             self._wav.close()
             self._wav = None
@@ -300,6 +347,27 @@ class SessionWriter:
             if handle is not None:
                 handle.close()
                 setattr(self, attr, None)
+
+    def _write_correlation_sidecar(self) -> None:
+        if not self._corr_envelopes:
+            return
+        envelopes = np.vstack(self._corr_envelopes).astype(np.float32)
+        metadata = dict(self._corr_metadata or {})
+        metadata.update(
+            {
+                "frame_count": int(envelopes.shape[0]),
+                "range_bin_count": int(envelopes.shape[1]),
+            }
+        )
+        np.savez_compressed(
+            self.session_dir / "correlation_frames.npz",
+            envelopes=envelopes,
+            times_s=np.asarray(self._corr_times, dtype=np.float64),
+            sample_indices=np.asarray(self._corr_sample_indices, dtype=np.int64),
+            range_m=np.asarray(self._corr_range_m, dtype=np.float32),
+            template=np.asarray(self._corr_template, dtype=np.float32),
+            metadata_json=json.dumps(metadata, ensure_ascii=False),
+        )
 
 
 def _format_optional_float(value) -> str:

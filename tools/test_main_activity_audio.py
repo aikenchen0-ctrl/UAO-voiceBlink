@@ -349,7 +349,7 @@ def test_android_runtime_defaults_match_source_cli_defaults():
     source = JAVA_FILE.read_text(encoding="utf-8")
 
     assert 'String mode = choiceExtra("mode", "blink", new String[]{"wave", "blink"})' in source
-    assert 'String signalMode = choiceExtra("signal_mode", "fmcw", new String[]{"tone", "fmcw"}, "signal_mode", "signal-mode")' in source
+    assert 'String signalMode = choiceExtra("signal_mode", "uao_pulse", new String[]{"tone", "fmcw", "uao_pulse"}, "signal_mode", "signal-mode")' in source
     assert 'float toneHz = floatExtra("frequency", 18_500.0f)' in source
     assert 'float amplitude = floatExtra("amplitude", 0.12f)' in source
 
@@ -367,7 +367,7 @@ def test_android_runtime_rejects_invalid_source_cli_choice_values_before_session
         '"pulse", "hybridpulse", "hybridcluster", "highrecall", "neural", "nerual", "both"}, '
         '"blink_method", "blink-method")'
     ) in initialize_body
-    assert 'choiceExtra("signal_mode", "fmcw", new String[]{"tone", "fmcw"}, "signal_mode", "signal-mode")' in initialize_body
+    assert 'choiceExtra("signal_mode", "uao_pulse", new String[]{"tone", "fmcw", "uao_pulse"}, "signal_mode", "signal-mode")' in initialize_body
     assert (
         'choiceExtra("fmcw_emission", "linear", '
         'new String[]{"linear", "linear_tukey", "cw_fmcw_hybrid", "triangle"}, '
@@ -466,7 +466,7 @@ def test_android_runtime_config_accepts_source_cli_style_extra_aliases():
         '"pulse", "hybridpulse", "hybridcluster", "highrecall", "neural", "nerual", "both"}, '
         '"blink_method", "blink-method")'
     ) in source
-    assert 'choiceExtra("signal_mode", "fmcw", new String[]{"tone", "fmcw"}, "signal_mode", "signal-mode")' in source
+    assert 'choiceExtra("signal_mode", "uao_pulse", new String[]{"tone", "fmcw", "uao_pulse"}, "signal_mode", "signal-mode")' in source
     assert 'intExtra("sample_rate", DEFAULT_SAMPLE_RATE, "sample_rate", "sample-rate")' in source
     assert 'intExtra("chunk_size", DEFAULT_CHUNK_SIZE, "chunk_size", "chunk-size")' in source
     assert 'floatExtra("duration_s", -1.0f, "duration")' in source
@@ -685,13 +685,24 @@ def test_screen_stays_awake_only_while_recording():
 def test_fmcw_chunk_size_defaults_to_one_chirp_like_source_cli():
     source = JAVA_FILE.read_text(encoding="utf-8")
 
-    assert "private int resolveChunkSize(String signalMode, int sampleRate, float fmcwChirpDuration)" in source
+    assert "private int resolveChunkSize(String signalMode, int sampleRate, float fmcwChirpDuration, int uaoPulseIntervalSamples)" in source
     resolver = source[source.index("private int resolveChunkSize"):source.index("private File resolveSessionRoot")]
     assert 'intExtra("chunk_size", DEFAULT_CHUNK_SIZE, "chunk_size", "chunk-size")' in resolver
     assert '"fmcw".equals(signalMode)' in resolver
     assert "Math.round(sampleRate * fmcwChirpDuration)" in resolver
     assert resolver.index('"fmcw".equals(signalMode)') < resolver.index('intExtra("chunk_size"')
-    assert "chunkSize = resolveChunkSize(signalMode, sampleRate, fmcwChirpDuration)" in source
+    assert "chunkSize = resolveChunkSize(signalMode, sampleRate, fmcwChirpDuration, uaoPulseIntervalSamples)" in source
+
+
+def test_android_accepts_uao_pulse_signal_mode_and_defaults_to_paper_interval():
+    source = JAVA_FILE.read_text(encoding="utf-8")
+
+    assert 'choiceExtra("signal_mode", "uao_pulse", new String[]{"tone", "fmcw", "uao_pulse"}' in source
+    assert 'int uaoPulseIntervalSamples = intExtra("uao_pulse_interval_samples", 2000' in source
+    assert 'new Kwarg("uao_pulse_interval_samples", uaoPulseIntervalSamples)' in source
+    resolver = source[source.index("private int resolveChunkSize"):source.index("private File resolveSessionRoot")]
+    assert '"uao_pulse".equals(signalMode)' in resolver
+    assert "return uaoPulseIntervalSamples;" in resolver
 
 
 def test_activity_reinitializes_from_new_intent_for_adb_smoke_restarts():

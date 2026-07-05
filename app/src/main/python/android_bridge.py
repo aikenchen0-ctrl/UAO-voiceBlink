@@ -15,8 +15,10 @@ from hp_acoustic_wave.dsp import (
     FmcwBackgroundSubtractor,
     extract_chunk_feature,
     extract_fmcw_chunk_feature,
+    extract_uao_pulse_chunk_feature,
     generate_fmcw_chirp,
     generate_tone,
+    generate_uao_pulse,
 )
 from hp_acoustic_wave.session_io import FEATURE_FIELDS, SessionWriter, create_session_dir
 from hp_acoustic_wave.visual_blink import (
@@ -59,6 +61,11 @@ class AcousticEngine:
         fmcw_range_bin: int = 15,
         fmcw_motion_amplitude_floor: float = 0.02,
         fmcw_emission: str = "linear",
+        uao_pulse_freq_low: float = 17_000.0,
+        uao_pulse_freq_high: float = 23_000.0,
+        uao_pulse_chirp_samples: int = 480,
+        uao_pulse_interval_samples: int = 2_000,
+        uao_pulse_analysis_samples: int = 1_040,
         wave_history_size: int = 120,
         wave_min_history: int = 20,
         wave_threshold_k: float = 8.0,
@@ -124,14 +131,17 @@ class AcousticEngine:
         android_stage_diagnostics: bool = False,
     ):
         self.mode = _choice("mode", mode, ("wave", "blink"))
-        resolved_signal_mode = _choice("signal_mode", signal_mode, ("tone", "fmcw"))
+        resolved_signal_mode = _choice("signal_mode", signal_mode, ("tone", "fmcw", "uao_pulse"))
         resolved_sample_rate = int(sample_rate)
         resolved_chirp_duration = float(fmcw_chirp_duration)
         resolved_chunk_size = int(chunk_size)
+        resolved_uao_pulse_interval_samples = int(uao_pulse_interval_samples)
         resolved_input_device = _optional_device_index(input_device)
         resolved_output_device = _optional_device_index(output_device)
         if resolved_signal_mode == "fmcw":
             resolved_chunk_size = int(round(resolved_sample_rate * resolved_chirp_duration))
+        elif resolved_signal_mode == "uao_pulse":
+            resolved_chunk_size = resolved_uao_pulse_interval_samples
         self.audio = AudioConfig(
             sample_rate=resolved_sample_rate,
             tone_hz=float(tone_hz),
@@ -151,6 +161,11 @@ class AcousticEngine:
                 fmcw_emission,
                 ("linear", "linear_tukey", "cw_fmcw_hybrid", "triangle"),
             ),
+            uao_pulse_freq_low=float(uao_pulse_freq_low),
+            uao_pulse_freq_high=float(uao_pulse_freq_high),
+            uao_pulse_chirp_samples=int(uao_pulse_chirp_samples),
+            uao_pulse_interval_samples=resolved_uao_pulse_interval_samples,
+            uao_pulse_analysis_samples=int(uao_pulse_analysis_samples),
         )
         self.detector_config = DetectorConfig(
             history_size=int(wave_history_size),
@@ -413,6 +428,16 @@ class AcousticEngine:
         }
 
     def _generate_tx(self, count: int) -> np.ndarray:
+        if self.audio.signal_mode == "uao_pulse":
+            return generate_uao_pulse(
+                count,
+                self.audio.sample_rate,
+                self.audio.uao_pulse_freq_low,
+                self.audio.uao_pulse_freq_high,
+                self.audio.uao_pulse_chirp_samples,
+                self.sample_index,
+                self.audio.output_amplitude,
+            )
         if self.audio.signal_mode == "fmcw":
             return generate_fmcw_chirp(
                 count,
@@ -442,6 +467,7 @@ class AcousticEngine:
             tx = np.asarray(tx_samples, dtype=np.float32)
         if tx.size == 0:
             raise ValueError("tx_samples must not be empty")
+        correlation_frame = None
         if self.audio.signal_mode == "fmcw":
             feature = extract_fmcw_chunk_feature(
                 rx,
@@ -457,6 +483,18 @@ class AcousticEngine:
                 motion_amplitude_floor=self.audio.fmcw_motion_amplitude_floor,
                 background_subtractor=self.background,
                 emission=self.audio.fmcw_emission,
+            )
+        elif self.audio.signal_mode == "uao_pulse":
+            feature, correlation_frame = extract_uao_pulse_chunk_feature(
+                rx,
+                tx,
+                sample_rate=self.audio.sample_rate,
+                freq_low=self.audio.uao_pulse_freq_low,
+                freq_high=self.audio.uao_pulse_freq_high,
+                chirp_samples=self.audio.uao_pulse_chirp_samples,
+                analysis_samples=self.audio.uao_pulse_analysis_samples,
+                start_sample=self.sample_index,
+                previous=self.previous_feature,
             )
         else:
             feature = extract_chunk_feature(
@@ -483,6 +521,8 @@ class AcousticEngine:
         self.latest_feature = feature
         if self.writer is not None:
             self.writer.write_audio(rx)
+            if correlation_frame is not None:
+                feature.corr_frame_id = self.writer.write_correlation_frame(correlation_frame)
             if primary.is_event:
                 event_time_s = primary.event_time_s if primary.event_time_s is not None else feature.time_s
                 self.writer.write_event(
@@ -491,7 +531,7 @@ class AcousticEngine:
                     motion_energy=feature.motion_energy,
                     threshold=primary.threshold,
                     label="blink_candidate" if self.mode == "blink" else "wave",
-                    method=primary.method if self.mode == "blink" else "fmcw_wave" if feature.signal_mode == "fmcw" else "wave",
+                    method=primary.method if self.mode == "blink" else _wave_method_name(feature.signal_mode),
                     score=primary.score if self.mode == "blink" else feature.motion_energy,
                 )
             self.writer.write_feature(
@@ -589,7 +629,7 @@ class AcousticEngine:
         camera_md = asdict(self.camera_config)
         visual_blink_md = asdict(self.visual_blink_config)
         session_dir = "" if self.session_dir is None else str(self.session_dir)
-        return {
+        payload = {
             "config": {
                 "audio": audio_md,
                 "detector": asdict(self.detector_config),
@@ -647,6 +687,11 @@ class AcousticEngine:
             },
             "shutdown_reason": shutdown_reason,
         }
+        if self.writer is not None:
+            sidecar = self.writer.correlation_sidecar_metadata()
+            if sidecar is not None:
+                payload["correlation_sidecar"] = sidecar
+        return payload
 
 
 def create_engine(**kwargs) -> AcousticEngine:
@@ -680,6 +725,14 @@ def _idle_blink_detection_result(method: str) -> BlinkDetectionResult:
         baseline=0.0,
         mad=0.0,
     )
+
+
+def _wave_method_name(signal_mode: str) -> str:
+    if signal_mode == "fmcw":
+        return "fmcw_wave"
+    if signal_mode == "uao_pulse":
+        return "uao_pulse_wave"
+    return "wave"
 
 
 def _flat_xy_to_points(flat_landmark_xy) -> list[tuple[float, float]]:
@@ -731,6 +784,12 @@ def _feature_dict(feature) -> Dict:
         "range_spread_bins": feature.range_spread_bins,
         "range_spread_ratio": feature.range_spread_ratio,
         "range_dominance_ratio": feature.range_dominance_ratio,
+        "corr_frame_id": feature.corr_frame_id,
+        "corr_peak_lag": feature.corr_peak_lag,
+        "corr_peak_distance_m": feature.corr_peak_distance_m,
+        "corr_peak_value": feature.corr_peak_value,
+        "corr_peak_prominence": feature.corr_peak_prominence,
+        "corr_near_energy": feature.corr_near_energy,
     }
 
 
@@ -775,7 +834,7 @@ def _feature_row(feature, detection, mode: str, visual_state=None) -> Dict:
             "baseline": f"{detection.baseline:.9f}",
             "mad": f"{detection.mad:.9f}",
             "threshold": f"{detection.threshold:.9f}",
-            "detector_method": detection.method if mode == "blink" else "fmcw_wave" if feature.signal_mode == "fmcw" else "wave",
+            "detector_method": detection.method if mode == "blink" else _wave_method_name(feature.signal_mode),
             "blink_score": f"{detection.score:.9f}" if mode == "blink" else "",
             "blink_threshold": f"{detection.threshold:.9f}" if mode == "blink" else "",
             "blink_baseline": f"{detection.baseline:.9f}" if mode == "blink" else "",
@@ -786,6 +845,12 @@ def _feature_row(feature, detection, mode: str, visual_state=None) -> Dict:
             "range_spread_bins": "" if feature.range_spread_bins is None else int(feature.range_spread_bins),
             "range_spread_ratio": _format_metric(feature.range_spread_ratio),
             "range_dominance_ratio": _format_metric(feature.range_dominance_ratio),
+            "corr_frame_id": "" if feature.corr_frame_id is None else int(feature.corr_frame_id),
+            "corr_peak_lag": "" if feature.corr_peak_lag is None else int(feature.corr_peak_lag),
+            "corr_peak_distance_m": _format_metric(feature.corr_peak_distance_m),
+            "corr_peak_value": _format_metric(feature.corr_peak_value),
+            "corr_peak_prominence": _format_metric(feature.corr_peak_prominence),
+            "corr_near_energy": _format_metric(feature.corr_near_energy),
             "visual_face_present": _format_bool_metric(visual_face_present),
             "visual_left_ear": _format_metric(visual_left_ear),
             "visual_right_ear": _format_metric(visual_right_ear),

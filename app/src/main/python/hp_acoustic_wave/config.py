@@ -18,6 +18,11 @@ class AudioConfig:
     fmcw_range_bin: int = 15
     fmcw_motion_amplitude_floor: float = 0.02
     fmcw_emission: str = "linear"  # linear | linear_tukey | cw_fmcw_hybrid | triangle
+    uao_pulse_freq_low: float = 17_000.0
+    uao_pulse_freq_high: float = 23_000.0
+    uao_pulse_chirp_samples: int = 480
+    uao_pulse_interval_samples: int = 2_000
+    uao_pulse_analysis_samples: int = 1_040
 
 
 @dataclass

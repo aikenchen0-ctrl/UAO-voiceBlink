@@ -29,6 +29,26 @@ class ChunkFeature:
     range_spread_bins: Optional[int] = None
     range_spread_ratio: Optional[float] = None
     range_dominance_ratio: Optional[float] = None
+    corr_frame_id: Optional[int] = None
+    corr_peak_lag: Optional[int] = None
+    corr_peak_distance_m: Optional[float] = None
+    corr_peak_value: Optional[float] = None
+    corr_peak_prominence: Optional[float] = None
+    corr_near_energy: Optional[float] = None
+
+
+@dataclass
+class UaoCorrelationFrame:
+    time_s: float
+    sample_index: int
+    envelope: np.ndarray
+    range_m: np.ndarray
+    template: np.ndarray
+    peak_lag: int
+    peak_distance_m: float
+    peak_value: float
+    peak_prominence: float
+    near_energy: float
 
 
 def generate_tone(
@@ -69,6 +89,34 @@ def generate_fmcw_chirp(
     else:
         raise ValueError(f"unknown fmcw emission: {emission}")
     return (float(amplitude) * wave).astype(np.float32)
+
+
+def generate_uao_pulse(
+    frame_samples: int,
+    sample_rate: int,
+    freq_low: float,
+    freq_high: float,
+    chirp_samples: int,
+    start_sample: int,
+    amplitude: float,
+) -> np.ndarray:
+    frame_samples = int(frame_samples)
+    chirp_samples = int(chirp_samples)
+    if chirp_samples <= 1:
+        raise ValueError("chirp_samples must be greater than one")
+    if frame_samples < chirp_samples:
+        raise ValueError("frame_samples must be at least chirp_samples")
+
+    local_indices = np.arange(chirp_samples, dtype=np.float64)
+    duration = chirp_samples / float(sample_rate)
+    t = local_indices / float(sample_rate)
+    slope = (float(freq_high) - float(freq_low)) / duration
+    phase = 2.0 * math.pi * (float(freq_low) * t + 0.5 * slope * t * t)
+    # UAO 的 pulse 每帧重置相位，后半段保持静音，便于互相关定位回波延迟。
+    chirp = np.cos(phase) * np.hanning(chirp_samples)
+    frame = np.zeros(frame_samples, dtype=np.float64)
+    frame[:chirp_samples] = float(amplitude) * chirp
+    return frame.astype(np.float32)
 
 
 def _tukey_envelope_per_chirp(num_samples: int, samples_per_chirp: int, alpha: float) -> np.ndarray:
@@ -481,6 +529,92 @@ def calculate_fmcw_motion_energy(
     return float(min(5.0, relative_amp_delta) + phase_motion)
 
 
+def extract_uao_pulse_chunk_feature(
+    samples: np.ndarray,
+    tx_samples: np.ndarray,
+    sample_rate: int,
+    freq_low: float,
+    freq_high: float,
+    chirp_samples: int,
+    analysis_samples: int,
+    start_sample: int,
+    previous: Optional[ChunkFeature],
+    sound_speed: float = 343.0,
+) -> Tuple[ChunkFeature, UaoCorrelationFrame]:
+    rx = _as_float32_mono(samples)
+    tx = _as_float32_mono(tx_samples)
+    if rx.size == 0 or tx.size == 0:
+        raise ValueError("samples and tx_samples must not be empty")
+    chirp_samples = int(chirp_samples)
+    analysis_samples = int(analysis_samples)
+    if chirp_samples <= 1:
+        raise ValueError("chirp_samples must be greater than one")
+    if analysis_samples < chirp_samples:
+        raise ValueError("analysis_samples must be at least chirp_samples")
+    if tx.size < chirp_samples:
+        raise ValueError("tx_samples must contain a full UAO chirp template")
+
+    template = tx[:chirp_samples].astype(np.float64)
+    rx_window = np.zeros(analysis_samples, dtype=np.float64)
+    usable = min(rx.size, analysis_samples)
+    rx_window[:usable] = rx[:usable].astype(np.float64)
+    filtered_rx = _fft_bandpass_real(rx_window, sample_rate, freq_low, freq_high)
+    filtered_template = _fft_bandpass_real(template, sample_rate, freq_low, freq_high)
+
+    envelope = np.abs(np.correlate(filtered_rx, filtered_template, mode="valid"))
+    template_energy = max(float(np.sum(np.square(filtered_template))), 1e-12)
+    envelope = (envelope / template_energy).astype(np.float64)
+    range_m = np.arange(envelope.size, dtype=np.float64) * float(sound_speed) / (2.0 * float(sample_rate))
+
+    peak_lag = int(np.argmax(envelope)) if envelope.size else 0
+    peak_value = float(envelope[peak_lag]) if envelope.size else 0.0
+    local_floor = float(np.median(envelope)) if envelope.size else 0.0
+    peak_prominence = float((peak_value - local_floor) / max(peak_value, local_floor, 1e-9))
+    near_mask = (range_m >= 0.03) & (range_m <= 0.70)
+    near_energy = float(np.mean(envelope[near_mask])) if np.any(near_mask) else 0.0
+
+    amplitude = peak_value
+    if previous is None:
+        amplitude_delta = 0.0
+    else:
+        amplitude_delta = amplitude - previous.amplitude
+    motion_energy = abs(amplitude_delta) / max(abs(amplitude), abs(previous.amplitude if previous else 0.0), 1e-3)
+    motion_energy += 0.25 * max(0.0, peak_prominence)
+
+    feature = ChunkFeature(
+        time_s=float(start_sample) / float(sample_rate),
+        sample_index=int(start_sample),
+        i_value=amplitude,
+        q_value=0.0,
+        amplitude=amplitude,
+        amplitude_delta=float(amplitude_delta),
+        phase=0.0,
+        phase_delta=0.0,
+        motion_energy=float(min(5.0, motion_energy)),
+        rms=float(np.sqrt(np.mean(np.square(rx.astype(np.float64))))),
+        peak_abs=float(np.max(np.abs(rx))),
+        signal_mode="uao_pulse",
+        corr_peak_lag=peak_lag,
+        corr_peak_distance_m=float(range_m[peak_lag]) if range_m.size else 0.0,
+        corr_peak_value=peak_value,
+        corr_peak_prominence=peak_prominence,
+        corr_near_energy=near_energy,
+    )
+    frame = UaoCorrelationFrame(
+        time_s=feature.time_s,
+        sample_index=feature.sample_index,
+        envelope=envelope.astype(np.float32),
+        range_m=range_m.astype(np.float32),
+        template=template.astype(np.float32),
+        peak_lag=peak_lag,
+        peak_distance_m=float(feature.corr_peak_distance_m),
+        peak_value=peak_value,
+        peak_prominence=peak_prominence,
+        near_energy=near_energy,
+    )
+    return feature, frame
+
+
 def _tukey_window(length: int, alpha: float) -> np.ndarray:
     if length <= 0:
         return np.asarray([], dtype=np.float64)
@@ -499,3 +633,14 @@ def _tukey_window(length: int, alpha: float) -> np.ndarray:
     window[first] = 0.5 * (1.0 + np.cos(2.0 * math.pi / alpha * (positions[first] - alpha / 2.0)))
     window[last] = 0.5 * (1.0 + np.cos(2.0 * math.pi / alpha * (positions[last] - 1.0 + alpha / 2.0)))
     return window
+
+
+def _fft_bandpass_real(samples: np.ndarray, sample_rate: int, low_hz: float, high_hz: float) -> np.ndarray:
+    values = np.asarray(samples, dtype=np.float64)
+    if values.size == 0:
+        return values
+    spectrum = np.fft.rfft(values)
+    freqs = np.fft.rfftfreq(values.size, d=1.0 / float(sample_rate))
+    mask = (freqs >= float(low_hz)) & (freqs <= float(high_hz))
+    spectrum[~mask] = 0
+    return np.fft.irfft(spectrum, n=values.size)
