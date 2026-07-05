@@ -62,7 +62,7 @@ def boolean_extra(value: str) -> Tuple[str, str, str]:
 def build_smoke_commands(
     apk: Path,
     mode: str = "wave",
-    signal_mode: str = "tone",
+    signal_mode: str = "uao_pulse",
     duration_s: float = 3.0,
     session_root: Path | None = None,
     extra: Iterable[str] = (),
@@ -566,7 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Install and auto-start the Twinkle Android smoke test.")
     parser.add_argument("--apk", type=Path, default=Path("app/build/outputs/apk/debug/app-debug.apk"))
     parser.add_argument("--mode", choices=["wave", "blink"], default="wave")
-    parser.add_argument("--signal-mode", choices=["tone", "fmcw"], default="tone")
+    parser.add_argument("--signal-mode", choices=["tone", "fmcw", "uao_pulse"], default="uao_pulse")
     parser.add_argument("--duration", type=float, default=3.0)
     parser.add_argument("--session-root", type=Path, default=None)
     parser.add_argument("--extra", action="append", default=[], help="Additional source-style Intent extra as KEY=VALUE")

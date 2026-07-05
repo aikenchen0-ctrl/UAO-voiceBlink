@@ -61,6 +61,17 @@ def test_smoke_test_builds_source_cli_style_intent_extras(tmp_path):
     assert _contains_extra(start, "--es", "fmcw-emission", "triangle")
 
 
+def test_smoke_test_defaults_to_uao_pulse_signal_mode(tmp_path):
+    apk = tmp_path / "app-debug.apk"
+
+    commands = android_smoke_test.build_smoke_commands(
+        apk=apk,
+        adb="adb",
+    )
+
+    assert _contains_extra(commands[-1], "--es", "signal-mode", "uao_pulse")
+
+
 def test_smoke_test_can_enable_android_stage_diagnostics(tmp_path):
     apk = tmp_path / "app-debug.apk"
 
